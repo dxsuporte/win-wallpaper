@@ -15,7 +15,7 @@ echo.
 echo Buscando lista de clientes no GitHub...
 echo.
 
-set "URL_JSON=https://github.com"
+set "URL_JSON=https://github.com/dxsuporte/win-wallpaper/blob/main/client.json?raw=true"
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; " ^
