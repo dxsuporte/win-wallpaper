@@ -35,6 +35,24 @@ class Program
                 SincronizarSistema();
             }
         }
+        catch (Exception ex)
+        {
+            GravarLog("Erro geral: " + ex.Message);
+        }
+    }
+
+    static void GravarLog(string msg)
+    {
+        try
+        {
+            Directory.CreateDirectory(PastaBase);
+            string caminhoLog = Path.Combine(PastaBase, "sync.log");
+            if (File.Exists(caminhoLog) && new FileInfo(caminhoLog).Length > 102400)
+            {
+                File.Delete(caminhoLog);
+            }
+            File.AppendAllText(caminhoLog, DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss") + " - " + msg + Environment.NewLine);
+        }
         catch { }
     }
 
@@ -57,28 +75,46 @@ class Program
 
     static void SincronizarSistema()
     {
+        GravarLog("Iniciando sincronizacao...");
+
         string clienteId = null;
         using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WallpaperApp"))
         {
             if (key != null) clienteId = key.GetValue("Cliente") as string;
         }
-        if (string.IsNullOrEmpty(clienteId)) return;
+        if (string.IsNullOrEmpty(clienteId))
+        {
+            GravarLog("ClienteId nao encontrado no Registro.");
+            return;
+        }
 
         Directory.CreateDirectory(PastaBase);
         ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
 
-        if (!AguardarInternet()) return;
+        if (!AguardarInternet())
+        {
+            GravarLog("Sem acesso ao GitHub apos aguardar rede.");
+            return;
+        }
 
         string caminhoJson = Path.Combine(PastaBase, "client.json");
         BaixarArquivo(UrlConfig, caminhoJson);
 
-        if (!File.Exists(caminhoJson)) return;
-        string jsonContent = File.ReadAllText(caminhoJson);
+        if (!File.Exists(caminhoJson))
+        {
+            GravarLog("Falha ao obter client.json.");
+            return;
+        }
 
+        string jsonContent = File.ReadAllText(caminhoJson);
         var serializer = new JavaScriptSerializer();
         var dados = serializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(jsonContent);
 
-        if (dados == null || !dados.ContainsKey(clienteId)) return;
+        if (dados == null || !dados.ContainsKey(clienteId))
+        {
+            GravarLog("Cliente nao encontrado no JSON: " + clienteId);
+            return;
+        }
         var cfg = dados[clienteId];
 
         bool isHome = VerificarWindowsHome();
@@ -87,7 +123,12 @@ class Program
         {
             if (BaixarArquivo(cfg["wallpaper"], Path.Combine(PastaBase, "wallpaper.jpg")))
             {
+                GravarLog("Novo wallpaper baixado. Aplicando na sessao...");
                 DispararAplicacaoUsuarioAgora();
+            }
+            else
+            {
+                GravarLog("Wallpaper sem alteracoes.");
             }
         }
 
@@ -96,6 +137,7 @@ class Program
             string caminhoLock = Path.Combine(PastaBase, "lockscreen.jpg");
             if (BaixarArquivo(cfg["lockscreen"], caminhoLock))
             {
+                GravarLog("Nova lockscreen baixada.");
                 using (RegistryKey csp = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP"))
                 {
                     csp.SetValue("LockScreenImagePath", caminhoLock, RegistryValueKind.String);
@@ -110,6 +152,7 @@ class Program
             string caminhoAvatar = Path.Combine(PastaBase, "avatar.png");
             if (BaixarArquivo(cfg["avatar"], caminhoAvatar))
             {
+                GravarLog("Novo avatar baixado.");
                 string pastaAvatares = @"C:\ProgramData\Microsoft\User Account Pictures";
                 if (Directory.Exists(pastaAvatares))
                 {
@@ -144,16 +187,14 @@ class Program
 
     static bool AguardarInternet()
     {
-        for (int i = 0; i < 15; i++)
+        for (int i = 0; i < 20; i++)
         {
             try
             {
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(UrlConfig);
-                req.Method = "HEAD";
-                req.Timeout = 3000;
-                req.UserAgent = "DXSuporte-WallpaperApp";
-                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (WebClient wc = new WebClient())
                 {
+                    wc.Headers.Add("User-Agent", "DXSuporte-WallpaperApp");
+                    wc.DownloadString(UrlConfig + "?ping=" + DateTime.UtcNow.Ticks);
                     return true;
                 }
             }
@@ -187,11 +228,14 @@ class Program
         string temp = destino + ".tmp";
         try
         {
+            string separador = url.Contains("?") ? "&" : "?";
+            string urlSemCache = url + separador + "v=" + DateTime.UtcNow.Ticks;
+
             using (WebClient client = new WebClient())
             {
                 client.Headers.Add("User-Agent", "DXSuporte-WallpaperApp");
-                client.Headers.Add("Cache-Control", "no-cache");
-                client.DownloadFile(url, temp);
+                client.Headers.Add("Cache-Control", "no-cache, no-store");
+                client.DownloadFile(urlSemCache, temp);
             }
 
             if (File.Exists(destino))
@@ -207,8 +251,9 @@ class Program
             File.Move(temp, destino);
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            GravarLog("Erro ao baixar (" + Path.GetFileName(destino) + "): " + ex.Message);
             if (File.Exists(temp)) try { File.Delete(temp); } catch { }
             return false;
         }
@@ -228,18 +273,12 @@ class Program
     {
         try
         {
-            string usuarioAtivo = null;
-            using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI"))
-            {
-                if (key != null) usuarioAtivo = key.GetValue("LastLoggedOnUser") as string;
-            }
-
-            if (string.IsNullOrEmpty(usuarioAtivo) || Process.GetProcessesByName("explorer").Length == 0) return;
+            if (Process.GetProcessesByName("explorer").Length == 0) return;
 
             string exePath = Assembly.GetExecutingAssembly().Location;
             string taskName = "WinWallpaperApplyNow";
 
-            ExecutarOculto("schtasks", "/create /tn \"" + taskName + "\" /tr \"\\\"" + exePath + "\\\" /user\" /sc once /st 00:00 /ru \"" + usuarioAtivo + "\" /it /f");
+            ExecutarOculto("schtasks", "/create /tn \"" + taskName + "\" /tr \"\\\"" + exePath + "\\\" /user\" /sc once /st 00:00 /ru \"INTERACTIVE\" /f");
             ExecutarOculto("schtasks", "/run /tn \"" + taskName + "\"");
 
             Thread.Sleep(2000);

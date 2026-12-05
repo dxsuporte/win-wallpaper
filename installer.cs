@@ -78,7 +78,7 @@ class Setup
             using (WebClient client = new WebClient())
             {
                 client.Headers.Add("User-Agent", "DXSuporte-Installer");
-                jsonContent = client.DownloadString(UrlJson);
+                jsonContent = client.DownloadString(UrlJson + "?t=" + DateTime.UtcNow.Ticks);
             }
 
             var serializer = new JavaScriptSerializer();
@@ -152,6 +152,7 @@ class Setup
             }
 
             ExecutarComando("schtasks", "/create /tn \"WinWallpaperSync\" /tr \"\\\"" + exeDestino + "\\\"\" /sc onstart /ru SYSTEM /rl HIGHEST /f");
+            ExecutarComando("schtasks", "/create /tn \"WinWallpaperSyncLogon\" /tr \"\\\"" + exeDestino + "\\\"\" /sc onlogon /ru SYSTEM /rl HIGHEST /f");
 
             Console.WriteLine("Sincronizando imagens e aplicando configuracoes...");
             Process.Start(exeDestino).WaitForExit();
@@ -176,6 +177,7 @@ class Setup
 
         Console.WriteLine("Removendo tarefas agendadas e registros...");
         ExecutarComando("schtasks", "/delete /tn \"WinWallpaperSync\" /f");
+        ExecutarComando("schtasks", "/delete /tn \"WinWallpaperSyncLogon\" /f");
 
         RemoverValorRegistro(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "WinWallpaperUser");
         RemoverValorRegistro(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer", "UseDefaultTile");
