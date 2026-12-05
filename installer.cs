@@ -114,6 +114,7 @@ class Setup
             Console.WriteLine("\nInstalando para: " + clienteSelecionado + " ...");
 
             Directory.CreateDirectory(PastaBase);
+            ExecutarComando("icacls", "\"" + PastaBase + "\" /grant *S-1-5-32-545:(OI)(CI)M /T /Q");
 
             string pastaBackup = Path.Combine(PastaBase, "backup_avatar");
             string pastaAvatares = @"C:\ProgramData\Microsoft\User Account Pictures";
@@ -269,4 +270,3 @@ class Setup
         try { root.DeleteSubKeyTree(subKey, false); } catch { }
     }
 }
-

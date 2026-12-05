@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Net;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
@@ -26,15 +24,16 @@ class Program
     {
         try
         {
+            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
+
             if (args.Length > 0 && args[0].ToLower() == "/user")
             {
-                AplicarWallpaperUsuario();
+                ExecutarModoUsuario();
             }
             else
             {
-                // Impede que duas sincronizações rodem ao mesmo tempo
                 bool criadaNova;
-                using (Mutex mutex = new Mutex(true, @"Global\WinWallpaperSyncMutex", out criadaNova))
+                using (Mutex mutex = new Mutex(true, @"Global\WinWallpaperSysMutex", out criadaNova))
                 {
                     if (!criadaNova) return;
                     SincronizarSistema();
@@ -62,90 +61,95 @@ class Program
         catch { }
     }
 
-    static void AplicarWallpaperUsuario()
+    static string ObterClienteId()
     {
-        string caminhoWallpaper = Path.Combine(PastaBase, "wallpaper.jpg");
-        if (File.Exists(caminhoWallpaper))
-        {
-            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop", true))
-            {
-                if (key != null)
-                {
-                    key.SetValue("WallpaperStyle", "10");
-                    key.SetValue("TileWallpaper", "0");
-                }
-            }
-            SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, caminhoWallpaper, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
-        }
-    }
-
-    static void SincronizarSistema()
-    {
-        GravarLog("Iniciando sincronizacao...");
-
-        string clienteId = null;
         using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WallpaperApp"))
         {
-            if (key != null) clienteId = key.GetValue("Cliente") as string;
+            if (key != null) return key.GetValue("Cliente") as string;
         }
-        if (string.IsNullOrEmpty(clienteId))
-        {
-            GravarLog("ClienteId nao encontrado no Registro.");
-            return;
-        }
+        return null;
+    }
 
-        Directory.CreateDirectory(PastaBase);
-        ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
+    static Dictionary<string, string> ObterConfigCliente(string clienteId, string sufixoTemp)
+    {
+        string caminhoJson = Path.Combine(PastaBase, "client_" + sufixoTemp + ".json");
+        BaixarArquivo(UrlConfig, caminhoJson, sufixoTemp);
 
-        if (!AguardarInternet())
-        {
-            GravarLog("Sem acesso ao GitHub apos aguardar rede.");
-            return;
-        }
-
-        string caminhoJson = Path.Combine(PastaBase, "client.json");
-        BaixarArquivo(UrlConfig, caminhoJson);
-
-        if (!File.Exists(caminhoJson))
-        {
-            GravarLog("Falha ao obter client.json.");
-            return;
-        }
+        if (!File.Exists(caminhoJson)) return null;
 
         string jsonContent = File.ReadAllText(caminhoJson);
         var serializer = new JavaScriptSerializer();
         var dados = serializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(jsonContent);
 
-        if (dados == null || !dados.ContainsKey(clienteId))
+        if (dados != null && dados.ContainsKey(clienteId))
         {
-            GravarLog("Cliente nao encontrado no JSON: " + clienteId);
-            return;
+            return dados[clienteId];
         }
-        var cfg = dados[clienteId];
+        return null;
+    }
+
+    // Roda na sessão do usuário: aplica o atual e baixa/aplica o novo imediatamente
+    static void ExecutarModoUsuario()
+    {
+        string clienteId = ObterClienteId();
+        if (string.IsNullOrEmpty(clienteId)) return;
+
+        Directory.CreateDirectory(PastaBase);
+        string caminhoWallpaper = Path.Combine(PastaBase, "wallpaper.jpg");
+
+        // 1. Reaplica imediatamente o que já existe localmente (caso o usuário tenha trocado)
+        if (File.Exists(caminhoWallpaper))
+        {
+            DefinirWallpaperNaTela(caminhoWallpaper);
+        }
+
+        // 2. Aguarda internet, verifica se há wallpaper novo no GitHub e aplica na hora
+        if (!AguardarInternet()) return;
+
+        var cfg = ObterConfigCliente(clienteId, "usr");
+        if (cfg != null && cfg.ContainsKey("wallpaper") && !string.IsNullOrEmpty(cfg["wallpaper"]))
+        {
+            if (BaixarArquivo(cfg["wallpaper"], caminhoWallpaper, "usr"))
+            {
+                GravarLog("[USER] Novo wallpaper baixado e aplicado na tela.");
+                DefinirWallpaperNaTela(caminhoWallpaper);
+            }
+        }
+    }
+
+    static void DefinirWallpaperNaTela(string caminhoImagem)
+    {
+        using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop", true))
+        {
+            if (key != null)
+            {
+                key.SetValue("WallpaperStyle", "10");
+                key.SetValue("TileWallpaper", "0");
+            }
+        }
+        SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, caminhoImagem, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+    }
+
+    // Roda como SYSTEM: atualiza Lockscreen, Avatar e OEM
+    static void SincronizarSistema()
+    {
+        string clienteId = ObterClienteId();
+        if (string.IsNullOrEmpty(clienteId)) return;
+
+        Directory.CreateDirectory(PastaBase);
+        if (!AguardarInternet()) return;
+
+        var cfg = ObterConfigCliente(clienteId, "sys");
+        if (cfg == null) return;
 
         bool isHome = VerificarWindowsHome();
-
-        if (cfg.ContainsKey("wallpaper") && !string.IsNullOrEmpty(cfg["wallpaper"]))
-        {
-            string caminhoWall = Path.Combine(PastaBase, "wallpaper.jpg");
-            if (BaixarArquivo(cfg["wallpaper"], caminhoWall))
-            {
-                GravarLog("Novo wallpaper baixado. Atualizando registro dos usuarios...");
-                AtualizarRegistroUsuariosLogados(caminhoWall);
-                DispararAplicacaoUsuarioAgora();
-            }
-            else
-            {
-                GravarLog("Wallpaper sem alteracoes.");
-            }
-        }
 
         if (!isHome && cfg.ContainsKey("lockscreen") && !string.IsNullOrEmpty(cfg["lockscreen"]))
         {
             string caminhoLock = Path.Combine(PastaBase, "lockscreen.jpg");
-            if (BaixarArquivo(cfg["lockscreen"], caminhoLock))
+            if (BaixarArquivo(cfg["lockscreen"], caminhoLock, "sys"))
             {
-                GravarLog("Nova lockscreen baixada.");
+                GravarLog("[SYS] Nova lockscreen baixada.");
                 using (RegistryKey csp = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP"))
                 {
                     csp.SetValue("LockScreenImagePath", caminhoLock, RegistryValueKind.String);
@@ -158,9 +162,9 @@ class Program
         if (cfg.ContainsKey("avatar") && !string.IsNullOrEmpty(cfg["avatar"]))
         {
             string caminhoAvatar = Path.Combine(PastaBase, "avatar.png");
-            if (BaixarArquivo(cfg["avatar"], caminhoAvatar))
+            if (BaixarArquivo(cfg["avatar"], caminhoAvatar, "sys"))
             {
-                GravarLog("Novo avatar baixado.");
+                GravarLog("[SYS] Novo avatar baixado.");
                 string pastaAvatares = @"C:\ProgramData\Microsoft\User Account Pictures";
                 if (Directory.Exists(pastaAvatares))
                 {
@@ -231,9 +235,9 @@ class Program
         return false;
     }
 
-    static bool BaixarArquivo(string url, string destino)
+    static bool BaixarArquivo(string url, string destino, string sufixoTemp)
     {
-        string temp = destino + ".tmp";
+        string temp = destino + "." + sufixoTemp + ".tmp";
         for (int tentativa = 1; tentativa <= 3; tentativa++)
         {
             try
@@ -306,24 +310,6 @@ class Program
                     }
                 }
             }
-        }
-        catch { }
-    }
-
-    static void DispararAplicacaoUsuarioAgora()
-    {
-        try
-        {
-            if (Process.GetProcessesByName("explorer").Length == 0) return;
-
-            string exePath = Assembly.GetExecutingAssembly().Location;
-            string taskName = "WinWallpaperApplyNow";
-
-            ExecutarOculto("schtasks", "/create /tn \"" + taskName + "\" /tr \"\\\"" + exePath + "\\\" /user\" /sc once /st 00:00 /ru \"INTERACTIVE\" /f");
-            ExecutarOculto("schtasks", "/run /tn \"" + taskName + "\"");
-
-            Thread.Sleep(2000);
-            ExecutarOculto("schtasks", "/delete /tn \"" + taskName + "\" /f");
         }
         catch { }
     }
