@@ -1,4 +1,3 @@
-
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -16,8 +15,8 @@ class Program
     private const int SPIF_UPDATEINIFILE = 0x01;
     private const int SPIF_SENDCHANGE = 0x02;
 
-    static string PastaBase = @"C:\ProgramData\WallpaperApp";
-    static string UrlConfig = "https://github.com/dxsuporte/win-wallpaper/blob/main/clientes.json?raw=true";
+    static string PastaBase = @"C:\ProgramData\win-wallpaper";
+    static string UrlConfig = "https://github.com/dxsuporte/win-wallpaper/blob/main/client.json?raw=true";
 
     static void Main(string[] args)
     {
@@ -79,13 +78,11 @@ class Program
 
         bool isHome = VerificarWindowsHome();
 
-        // 1. Baixa Wallpaper (Home, Pro e LTSC)
         if (cfg.ContainsKey("wallpaper") && !string.IsNullOrEmpty(cfg["wallpaper"]))
         {
             BaixarArquivo(cfg["wallpaper"], Path.Combine(PastaBase, "wallpaper.jpg"));
         }
 
-        // 2. Tela de Bloqueio (Apenas Pro e LTSC)
         if (!isHome && cfg.ContainsKey("lockscreen") && !string.IsNullOrEmpty(cfg["lockscreen"]))
         {
             string caminhoLock = Path.Combine(PastaBase, "lockscreen.jpg");
@@ -100,7 +97,6 @@ class Program
             }
         }
 
-        // 3. Avatar Padrao (Home, Pro e LTSC)
         if (cfg.ContainsKey("avatar") && !string.IsNullOrEmpty(cfg["avatar"]))
         {
             string caminhoAvatar = Path.Combine(PastaBase, "avatar.png");
@@ -122,9 +118,9 @@ class Program
             }
         }
 
-        // 4. Informacoes OEM na tela "Sobre" (Home, Pro e LTSC)
         if ((cfg.ContainsKey("oem_nome") && !string.IsNullOrEmpty(cfg["oem_nome"])) ||
-            (cfg.ContainsKey("oem_suporte") && !string.IsNullOrEmpty(cfg["oem_suporte"])))
+            (cfg.ContainsKey("oem_suporte") && !string.IsNullOrEmpty(cfg["oem_suporte"])) ||
+            (cfg.ContainsKey("oem_site") && !string.IsNullOrEmpty(cfg["oem_site"])))
         {
             using (RegistryKey oem = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation"))
             {
@@ -133,6 +129,9 @@ class Program
 
                 if (cfg.ContainsKey("oem_suporte") && !string.IsNullOrEmpty(cfg["oem_suporte"]))
                     oem.SetValue("SupportPhone", cfg["oem_suporte"], RegistryValueKind.String);
+
+                if (cfg.ContainsKey("oem_site") && !string.IsNullOrEmpty(cfg["oem_site"]))
+                    oem.SetValue("SupportURL", cfg["oem_site"], RegistryValueKind.String);
             }
         }
     }
