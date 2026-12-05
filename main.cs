@@ -5,6 +5,7 @@ using System.IO;
 using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
@@ -147,7 +148,7 @@ class Program
         {
             try
             {
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://github.com/dxsuporte/win-wallpaper/blob/main/client.json?raw=true");
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(UrlConfig);
                 req.Method = "HEAD";
                 req.Timeout = 3000;
                 req.UserAgent = "DXSuporte-WallpaperApp";
@@ -183,56 +184,62 @@ class Program
 
     static bool BaixarArquivo(string url, string destino)
     {
+        string temp = destino + ".tmp";
         try
         {
-            string arquivoEtag = destino + ".etag";
-            string etagLocal = File.Exists(arquivoEtag) ? File.ReadAllText(arquivoEtag).Trim() : "";
-
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
-            request.UserAgent = "DXSuporte-WallpaperApp";
-            request.Method = "HEAD";
-
-            string etagRemoto = "";
-            using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
-            {
-                etagRemoto = response.Headers["ETag"] ?? "";
-            }
-
-            if (File.Exists(destino) && !string.IsNullOrEmpty(etagRemoto) && etagLocal == etagRemoto)
-            {
-                return false;
-            }
-
-            string temp = destino + ".tmp";
             using (WebClient client = new WebClient())
             {
                 client.Headers.Add("User-Agent", "DXSuporte-WallpaperApp");
+                client.Headers.Add("Cache-Control", "no-cache");
                 client.DownloadFile(url, temp);
             }
 
-            if (File.Exists(destino)) File.Delete(destino);
-            File.Move(temp, destino);
-
-            if (!string.IsNullOrEmpty(etagRemoto))
+            if (File.Exists(destino))
             {
-                File.WriteAllText(arquivoEtag, etagRemoto);
+                if (CalcularHash(destino) == CalcularHash(temp))
+                {
+                    File.Delete(temp);
+                    return false;
+                }
+                File.Delete(destino);
             }
 
+            File.Move(temp, destino);
             return true;
         }
-        catch { return false; }
+        catch
+        {
+            if (File.Exists(temp)) try { File.Delete(temp); } catch { }
+            return false;
+        }
+    }
+
+    static string CalcularHash(string caminhoArquivo)
+    {
+        using (var sha256 = new SHA256Managed())
+        using (var stream = File.OpenRead(caminhoArquivo))
+        {
+            byte[] hash = sha256.ComputeHash(stream);
+            return BitConverter.ToString(hash).Replace("-", "");
+        }
     }
 
     static void DispararAplicacaoUsuarioAgora()
     {
         try
         {
-            if (Process.GetProcessesByName("explorer").Length == 0) return;
+            string usuarioAtivo = null;
+            using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI"))
+            {
+                if (key != null) usuarioAtivo = key.GetValue("LastLoggedOnUser") as string;
+            }
+
+            if (string.IsNullOrEmpty(usuarioAtivo) || Process.GetProcessesByName("explorer").Length == 0) return;
 
             string exePath = Assembly.GetExecutingAssembly().Location;
             string taskName = "WinWallpaperApplyNow";
 
-            ExecutarOculto("schtasks", "/create /tn \"" + taskName + "\" /tr \"\\\"" + exePath + "\\\" /user\" /sc once /st 00:00 /ru \"BUILTIN\\Users\" /f");
+            ExecutarOculto("schtasks", "/create /tn \"" + taskName + "\" /tr \"\\\"" + exePath + "\\\" /user\" /sc once /st 00:00 /ru \"" + usuarioAtivo + "\" /it /f");
             ExecutarOculto("schtasks", "/run /tn \"" + taskName + "\"");
 
             Thread.Sleep(2000);
