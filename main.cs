@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
@@ -23,13 +24,7 @@ class Program
 
             if (args.Length > 0 && args[0].ToLower() == "/now")
             {
-                if (File.Exists(wallPath)) AtualizarDesktop(wallPath);
-                return;
-            }
-
-            if (args.Length > 0 && args[0].ToLower() == "/refresh")
-            {
-                AguardarEAplicarNaTela(wallPath);
+                AplicarSeNovo(wallPath);
                 return;
             }
 
@@ -42,26 +37,17 @@ class Program
         catch { }
     }
 
-    static void AguardarEAplicarNaTela(string img)
+    // Roda na sessao do usuario: aplica somente se a imagem mudou e encerra
+    static void AplicarSeNovo(string img)
     {
-        DateTime ultima = DateTime.MinValue;
-        while (true)
-        {
-            try
-            {
-                if (File.Exists(img))
-                {
-                    DateTime atual = File.GetLastWriteTimeUtc(img);
-                    if (atual != ultima)
-                    {
-                        AtualizarDesktop(img);
-                        ultima = atual;
-                    }
-                }
-            }
-            catch { }
-            Thread.Sleep(5000);
-        }
+        if (!File.Exists(img)) return;
+
+        string versao = File.GetLastWriteTimeUtc(img).Ticks.ToString();
+        string aplicada = Registry.GetValue(@"HKEY_CURRENT_USER\Software\WallpaperApp", "Aplicado", "") as string;
+        if (versao == aplicada) return;
+
+        AtualizarDesktop(img);
+        GravarReg(Registry.CurrentUser, @"Software\WallpaperApp", "Aplicado", versao);
     }
 
     static void AtualizarDesktop(string img)
@@ -84,10 +70,14 @@ class Program
         string wallPath = Path.Combine(PastaBase, "wallpaper.jpg");
         if (File.Exists(wallPath)) AplicarParaTodosUsuarios(wallPath);
 
-        if (!AguardarInternet(urlConfig)) return;
-
         string jsonPath = Path.Combine(PastaBase, "client.json");
-        BaixarSeMudou(urlConfig, jsonPath);
+
+        // Espera a rede (importante logo apos o boot)
+        for (int i = 0; i < 60; i++)
+        {
+            if (Baixar(urlConfig, jsonPath) >= 0) break;
+            Thread.Sleep(3000);
+        }
         if (!File.Exists(jsonPath)) return;
 
         var dados = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(jsonPath));
@@ -103,16 +93,18 @@ class Program
         if (!dados.ContainsKey(clienteId) || !(dados[clienteId] is Dictionary<string, object>)) return;
         var cfg = (Dictionary<string, object>)dados[clienteId];
 
-        if (BaixarSeMudou(ObterTexto(cfg, "wallpaper"), wallPath))
+        if (Baixar(ObterTexto(cfg, "wallpaper"), wallPath) == 1)
         {
             AplicarParaTodosUsuarios(wallPath);
+            // Aciona a tarefa do usuario para atualizar a tela na hora
+            Process.Start(new ProcessStartInfo("schtasks", "/run /tn \"WinWallpaperUser\"") { UseShellExecute = false, CreateNoWindow = true });
         }
 
         string edicao = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "EditionID", "") as string;
         bool isHome = !string.IsNullOrEmpty(edicao) && edicao.IndexOf("Core", StringComparison.OrdinalIgnoreCase) >= 0;
 
         string lockPath = Path.Combine(PastaBase, "lockscreen.jpg");
-        if (!isHome && BaixarSeMudou(ObterTexto(cfg, "lockscreen"), lockPath))
+        if (!isHome && Baixar(ObterTexto(cfg, "lockscreen"), lockPath) == 1)
         {
             string csp = @"SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP";
             GravarReg(Registry.LocalMachine, csp, "LockScreenImagePath", lockPath);
@@ -121,7 +113,7 @@ class Program
         }
 
         string avatarPath = Path.Combine(PastaBase, "avatar.png");
-        if (BaixarSeMudou(ObterTexto(cfg, "avatar"), avatarPath))
+        if (Baixar(ObterTexto(cfg, "avatar"), avatarPath) == 1)
         {
             string dirAvatar = @"C:\ProgramData\Microsoft\User Account Pictures";
             foreach (string f in new[] { "user.png", "user-32.png", "user-40.png", "user-48.png", "user-192.png" })
@@ -158,49 +150,52 @@ class Program
         }
     }
 
-    static bool AguardarInternet(string urlPing)
+    // Retorna: 1 = arquivo novo, 0 = sem alteracao, -1 = falha
+    static int Baixar(string url, string destino)
     {
-        for (int i = 0; i < 60; i++)
-        {
-            try
-            {
-                using (var wc = new WebClient())
-                {
-                    wc.Headers.Add("User-Agent", "DXSuporte");
-                    wc.DownloadString(urlPing + "?p=" + DateTime.UtcNow.Ticks);
-                    return true;
-                }
-            }
-            catch { Thread.Sleep(3000); }
-        }
-        return false;
-    }
-
-    static bool BaixarSeMudou(string url, string destino)
-    {
-        if (string.IsNullOrEmpty(url)) return false;
+        if (string.IsNullOrEmpty(url)) return -1;
         string temp = destino + ".tmp";
+        string arqEtag = destino + ".etag";
         try
         {
-            using (var wc = new WebClient())
+            var req = (HttpWebRequest)WebRequest.Create(url);
+            req.UserAgent = "DXSuporte";
+            req.Timeout = 30000;
+
+            // Informa ao GitHub a versao que ja temos
+            if (File.Exists(destino) && File.Exists(arqEtag))
+                req.Headers[HttpRequestHeader.IfNoneMatch] = File.ReadAllText(arqEtag);
+
+            string etag;
+            using (var resp = (HttpWebResponse)req.GetResponse())
             {
-                wc.Headers.Add("User-Agent", "DXSuporte");
-                wc.DownloadFile(url + (url.Contains("?") ? "&" : "?") + "v=" + DateTime.UtcNow.Ticks, temp);
+                etag = resp.Headers[HttpResponseHeader.ETag];
+                using (var origem = resp.GetResponseStream())
+                using (var fs = File.Create(temp))
+                    origem.CopyTo(fs);
             }
-            if (File.Exists(destino) && Hash(destino) == Hash(temp))
+
+            bool igual = File.Exists(destino) && Hash(destino) == Hash(temp);
+            if (igual) File.Delete(temp);
+            else
             {
-                File.Delete(temp);
-                return false;
+                if (File.Exists(destino)) File.Delete(destino);
+                File.Move(temp, destino);
             }
-            if (File.Exists(destino)) File.Delete(destino);
-            File.Move(temp, destino);
-            return true;
+
+            if (!string.IsNullOrEmpty(etag)) File.WriteAllText(arqEtag, etag);
+            return igual ? 0 : 1;
         }
-        catch
+        catch (WebException ex)
         {
-            if (File.Exists(temp)) try { File.Delete(temp); } catch { }
-            return false;
+            // 304 = nao mudou, nada e baixado
+            var resp = ex.Response as HttpWebResponse;
+            if (resp != null && resp.StatusCode == HttpStatusCode.NotModified) return 0;
         }
+        catch { }
+
+        if (File.Exists(temp)) try { File.Delete(temp); } catch { }
+        return -1;
     }
 
     static string Hash(string arq)

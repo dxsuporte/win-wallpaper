@@ -98,6 +98,7 @@ class Setup
                     File.Copy(f, Path.Combine(pastaBkp, Path.GetFileName(f)), true);
             }
 
+            // Encerra a versao antiga antes de sobrescrever o exe
             EncerrarPrograma();
 
             string exe = Path.Combine(PastaBase, "win-wallpaper.exe");
@@ -111,7 +112,8 @@ class Setup
             GravarReg(@"SOFTWARE\WallpaperApp", "Cliente", cliente);
             GravarReg(@"SOFTWARE\WallpaperApp", "UrlConfig", urlFinal);
 
-            GravarReg(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "WinWallpaperUser", "\"" + exe + "\" /refresh");
+            // Remove a inicializacao em segundo plano das versoes anteriores
+            RemoverInicializacao();
 
             string regUninst = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinWallpaper";
             GravarReg(regUninst, "DisplayName", "Win-Wallpaper (" + cliente + ")");
@@ -121,10 +123,15 @@ class Setup
             GravarReg(regUninst, "NoRepair", 1);
 
             Executar("schtasks", "/delete /tn \"WinWallpaperSyncLogon\" /f");
-            CriarTarefa(exe);
+            // Usuarios (qualquer conta logada): aplica a imagem na tela e encerra
+            CriarTarefa("WinWallpaperUser", exe, "/now", @"<GroupId>S-1-5-32-545</GroupId>
+      <RunLevel>LeastPrivilege</RunLevel>", "");
+            // SYSTEM: verifica o GitHub e encerra
+            CriarTarefa("WinWallpaperSync", exe, "", @"<UserId>S-1-5-18</UserId>
+      <RunLevel>HighestAvailable</RunLevel>", "<BootTrigger />");
 
             Process.Start(exe).WaitForExit();
-            Process.Start(exe, "/now").WaitForExit();
+            Executar("schtasks", "/run /tn \"WinWallpaperUser\"");
 
             Console.WriteLine("\n[OK] Instalacao concluida!");
         }
@@ -141,9 +148,10 @@ class Setup
 
         Executar("schtasks", "/delete /tn \"WinWallpaperSync\" /f");
         Executar("schtasks", "/delete /tn \"WinWallpaperSyncLogon\" /f");
+        Executar("schtasks", "/delete /tn \"WinWallpaperUser\" /f");
         EncerrarPrograma();
 
-        try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true).DeleteValue("WinWallpaperUser", false); } catch { }
+        RemoverInicializacao();
         try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer", true).DeleteValue("UseDefaultTile", false); } catch { }
 
         foreach (string chave in new[] {
@@ -182,6 +190,7 @@ class Setup
         Console.WriteLine("[OK] Desinstalacao concluida!");
         Console.ReadKey();
 
+        // Apaga a pasta somente depois da tecla, para o uninstall.exe ja ter fechado
         Process.Start(new ProcessStartInfo
         {
             FileName = "cmd.exe",
@@ -191,18 +200,23 @@ class Setup
         });
     }
 
+    static void RemoverInicializacao()
+    {
+        try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true).DeleteValue("WinWallpaperUser", false); } catch { }
+    }
+
     static void EncerrarPrograma()
     {
         Executar("taskkill", "/f /im win-wallpaper.exe");
         System.Threading.Thread.Sleep(1000);
     }
 
-    static void CriarTarefa(string exe)
+    static void CriarTarefa(string nome, string exe, string argumentos, string principal, string gatilhoBoot)
     {
         string xml = @"<?xml version=""1.0"" encoding=""UTF-16""?>
 <Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
   <Triggers>
-    <BootTrigger />
+    " + gatilhoBoot + @"
     <LogonTrigger />
     <TimeTrigger>
       <Repetition><Interval>PT15M</Interval></Repetition>
@@ -211,8 +225,7 @@ class Setup
   </Triggers>
   <Principals>
     <Principal id=""Author"">
-      <UserId>S-1-5-18</UserId>
-      <RunLevel>HighestAvailable</RunLevel>
+      " + principal + @"
     </Principal>
   </Principals>
   <Settings>
@@ -223,7 +236,7 @@ class Setup
     <ExecutionTimeLimit>PT10M</ExecutionTimeLimit>
   </Settings>
   <Actions Context=""Author"">
-    <Exec><Command>" + exe + @"</Command></Exec>
+    <Exec><Command>" + exe + @"</Command>" + (argumentos == "" ? "" : "<Arguments>" + argumentos + "</Arguments>") + @"</Exec>
   </Actions>
 </Task>";
 
@@ -233,7 +246,7 @@ class Setup
         var p = Process.Start(new ProcessStartInfo
         {
             FileName = "schtasks",
-            Arguments = "/create /tn \"WinWallpaperSync\" /xml \"" + arq + "\" /f",
+            Arguments = "/create /tn \"" + nome + "\" /xml \"" + arq + "\" /f",
             UseShellExecute = false,
             CreateNoWindow = true
         });
