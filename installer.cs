@@ -15,7 +15,6 @@ class Setup
     private static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
 
     static string PastaBase = @"C:\ProgramData\win-wallpaper";
-    static string UrlJson = "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/client.json";
 
     static void Main(string[] args)
     {
@@ -45,21 +44,36 @@ class Setup
         Console.WriteLine("=== INSTALADOR WIN-WALLPAPER - DX SUPORTE ===\n");
         try
         {
+            string urlInicial;
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("config.txt"))
+            using (var r = new StreamReader(s))
+                urlInicial = r.ReadToEnd().Trim();
+
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
             string json;
             using (var wc = new WebClient())
             {
                 wc.Headers.Add("User-Agent", "DXSuporte-Installer");
-                json = wc.DownloadString(UrlJson + "?t=" + DateTime.UtcNow.Ticks);
+                json = wc.DownloadString(urlInicial + "?t=" + DateTime.UtcNow.Ticks);
             }
 
-            var dados = new JavaScriptSerializer().Deserialize<Dictionary<string, Dictionary<string, string>>>(json);
-            if (dados == null || dados.Count == 0) throw new Exception("Nenhum cliente encontrado.");
+            var dados = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
+            if (dados == null) throw new Exception("JSON invalido.");
 
-            var chaves = new List<string>(dados.Keys);
+            string urlFinal = urlInicial;
+            if (dados.ContainsKey("config_url") && dados["config_url"] is string && !string.IsNullOrEmpty(dados["config_url"].ToString()))
+                urlFinal = dados["config_url"].ToString();
+
+            var chaves = new List<string>();
+            foreach (var item in dados)
+                if (item.Value is Dictionary<string, object>) chaves.Add(item.Key);
+
+            if (chaves.Count == 0) throw new Exception("Nenhum cliente encontrado.");
+
             for (int i = 0; i < chaves.Count; i++)
             {
-                string nome = dados[chaves[i]].ContainsKey("oem_nome") ? dados[chaves[i]]["oem_nome"] : "";
+                var info = (Dictionary<string, object>)dados[chaves[i]];
+                string nome = info.ContainsKey("oem_nome") && info["oem_nome"] != null ? info["oem_nome"].ToString() : "";
                 Console.WriteLine(string.Format(" [{0}] {1} ({2})", i + 1, chaves[i], nome));
             }
 
@@ -70,7 +84,6 @@ class Setup
 
             string cliente = chaves[escolha - 1];
             Console.WriteLine("\nInstalando para: " + cliente + " ...");
-
             Directory.CreateDirectory(PastaBase);
 
             string pastaBkp = Path.Combine(PastaBase, "backup_avatar");
@@ -91,6 +104,7 @@ class Setup
             File.Copy(Assembly.GetExecutingAssembly().Location, uninst, true);
 
             GravarReg(@"SOFTWARE\WallpaperApp", "Cliente", cliente);
+            GravarReg(@"SOFTWARE\WallpaperApp", "UrlConfig", urlFinal);
             GravarReg(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "WinWallpaperUser", "\"" + exe + "\" /refresh");
 
             string regUninst = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinWallpaper";

@@ -14,7 +14,6 @@ class Program
     private static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
 
     static string PastaBase = @"C:\ProgramData\win-wallpaper";
-    static string UrlConfig = "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/client.json";
 
     static void Main(string[] args)
     {
@@ -46,10 +45,8 @@ class Program
     static void AguardarEAplicarNaTela(string img)
     {
         if (File.Exists(img)) AtualizarDesktop(img);
-
         DateTime dataInicial = File.Exists(img) ? File.GetLastWriteTimeUtc(img) : DateTime.MinValue;
 
-        // Aguarda até 60s caso o SYSTEM baixe uma imagem nova logo após reiniciar
         for (int i = 0; i < 30; i++)
         {
             Thread.Sleep(2000);
@@ -72,7 +69,8 @@ class Program
     {
         var keyApp = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WallpaperApp");
         string clienteId = keyApp != null ? keyApp.GetValue("Cliente") as string : null;
-        if (string.IsNullOrEmpty(clienteId)) return;
+        string urlConfig = keyApp != null ? keyApp.GetValue("UrlConfig") as string : null;
+        if (string.IsNullOrEmpty(clienteId) || string.IsNullOrEmpty(urlConfig)) return;
 
         Directory.CreateDirectory(PastaBase);
         ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
@@ -80,17 +78,26 @@ class Program
         string wallPath = Path.Combine(PastaBase, "wallpaper.jpg");
         if (File.Exists(wallPath)) AplicarParaTodosUsuarios(wallPath);
 
-        if (!AguardarInternet()) return;
+        if (!AguardarInternet(urlConfig)) return;
 
         string jsonPath = Path.Combine(PastaBase, "client.json");
-        BaixarSeMudou(UrlConfig, jsonPath);
+        BaixarSeMudou(urlConfig, jsonPath);
         if (!File.Exists(jsonPath)) return;
 
-        var dados = new JavaScriptSerializer().Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(jsonPath));
-        if (dados == null || !dados.ContainsKey(clienteId)) return;
-        var cfg = dados[clienteId];
+        var dados = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(jsonPath));
+        if (dados == null) return;
 
-        if (cfg.ContainsKey("wallpaper") && BaixarSeMudou(cfg["wallpaper"], wallPath))
+        if (dados.ContainsKey("config_url") && dados["config_url"] is string)
+        {
+            string novaUrl = dados["config_url"].ToString();
+            if (!string.IsNullOrEmpty(novaUrl) && novaUrl != urlConfig)
+                GravarReg(Registry.LocalMachine, @"SOFTWARE\WallpaperApp", "UrlConfig", novaUrl);
+        }
+
+        if (!dados.ContainsKey(clienteId) || !(dados[clienteId] is Dictionary<string, object>)) return;
+        var cfg = (Dictionary<string, object>)dados[clienteId];
+
+        if (BaixarSeMudou(ObterTexto(cfg, "wallpaper"), wallPath))
         {
             AplicarParaTodosUsuarios(wallPath);
         }
@@ -99,7 +106,7 @@ class Program
         bool isHome = !string.IsNullOrEmpty(edicao) && edicao.IndexOf("Core", StringComparison.OrdinalIgnoreCase) >= 0;
 
         string lockPath = Path.Combine(PastaBase, "lockscreen.jpg");
-        if (!isHome && cfg.ContainsKey("lockscreen") && BaixarSeMudou(cfg["lockscreen"], lockPath))
+        if (!isHome && BaixarSeMudou(ObterTexto(cfg, "lockscreen"), lockPath))
         {
             string csp = @"SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP";
             GravarReg(Registry.LocalMachine, csp, "LockScreenImagePath", lockPath);
@@ -108,7 +115,7 @@ class Program
         }
 
         string avatarPath = Path.Combine(PastaBase, "avatar.png");
-        if (cfg.ContainsKey("avatar") && BaixarSeMudou(cfg["avatar"], avatarPath))
+        if (BaixarSeMudou(ObterTexto(cfg, "avatar"), avatarPath))
         {
             string dirAvatar = @"C:\ProgramData\Microsoft\User Account Pictures";
             foreach (string f in new[] { "user.png", "user-32.png", "user-40.png", "user-48.png", "user-192.png" })
@@ -119,9 +126,17 @@ class Program
         }
 
         string oem = @"SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation";
-        if (cfg.ContainsKey("oem_nome") && !string.IsNullOrEmpty(cfg["oem_nome"])) GravarReg(Registry.LocalMachine, oem, "Manufacturer", cfg["oem_nome"]);
-        if (cfg.ContainsKey("oem_suporte") && !string.IsNullOrEmpty(cfg["oem_suporte"])) GravarReg(Registry.LocalMachine, oem, "SupportPhone", cfg["oem_suporte"]);
-        if (cfg.ContainsKey("oem_site") && !string.IsNullOrEmpty(cfg["oem_site"])) GravarReg(Registry.LocalMachine, oem, "SupportURL", cfg["oem_site"]);
+        string nome = ObterTexto(cfg, "oem_nome");
+        string sup = ObterTexto(cfg, "oem_suporte");
+        string site = ObterTexto(cfg, "oem_site");
+        if (!string.IsNullOrEmpty(nome)) GravarReg(Registry.LocalMachine, oem, "Manufacturer", nome);
+        if (!string.IsNullOrEmpty(sup)) GravarReg(Registry.LocalMachine, oem, "SupportPhone", sup);
+        if (!string.IsNullOrEmpty(site)) GravarReg(Registry.LocalMachine, oem, "SupportURL", site);
+    }
+
+    static string ObterTexto(Dictionary<string, object> dict, string chave)
+    {
+        return dict.ContainsKey(chave) && dict[chave] != null ? dict[chave].ToString() : "";
     }
 
     static void AplicarParaTodosUsuarios(string wallPath)
@@ -137,7 +152,7 @@ class Program
         }
     }
 
-    static bool AguardarInternet()
+    static bool AguardarInternet(string urlPing)
     {
         for (int i = 0; i < 15; i++)
         {
@@ -146,7 +161,7 @@ class Program
                 using (var wc = new WebClient())
                 {
                     wc.Headers.Add("User-Agent", "DXSuporte");
-                    wc.DownloadString(UrlConfig + "?p=" + DateTime.UtcNow.Ticks);
+                    wc.DownloadString(urlPing + "?p=" + DateTime.UtcNow.Ticks);
                     return true;
                 }
             }
