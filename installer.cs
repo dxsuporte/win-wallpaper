@@ -15,7 +15,7 @@ class Setup
     private static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
 
     static string PastaBase = @"C:\ProgramData\win-wallpaper";
-    static string UrlJson = "https://github.com/dxsuporte/win-wallpaper/blob/main/client.json?raw=true";
+    static string UrlJson = "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/client.json";
 
     static void Main(string[] args)
     {

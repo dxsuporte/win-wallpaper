@@ -20,7 +20,7 @@ class Program
     private const int SPIF_SENDCHANGE = 0x02;
 
     static string PastaBase = @"C:\ProgramData\win-wallpaper";
-    static string UrlConfig = "https://github.com/dxsuporte/win-wallpaper/blob/main/client.json?raw=true";
+    static string UrlConfig = "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/client.json";
 
     static void Main(string[] args)
     {
