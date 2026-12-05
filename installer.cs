@@ -104,7 +104,7 @@ class Setup
             Executar("schtasks", "/create /tn \"WinWallpaperSync\" /tr \"\\\"" + exe + "\\\"\" /sc onlogon /ru SYSTEM /rl HIGHEST /f");
 
             Process.Start(exe).WaitForExit();
-            Process.Start(exe, "/refresh").WaitForExit();
+            Process.Start(exe, "/now").WaitForExit();
 
             Console.WriteLine("\n[OK] Instalacao concluida!");
         }

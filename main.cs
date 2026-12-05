@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
@@ -21,9 +20,17 @@ class Program
     {
         try
         {
+            string wallPath = Path.Combine(PastaBase, "wallpaper.jpg");
+
+            if (args.Length > 0 && args[0].ToLower() == "/now")
+            {
+                if (File.Exists(wallPath)) AtualizarDesktop(wallPath);
+                return;
+            }
+
             if (args.Length > 0 && args[0].ToLower() == "/refresh")
             {
-                AplicarNaTelaAtual(Path.Combine(PastaBase, "wallpaper.jpg"));
+                AguardarEAplicarNaTela(wallPath);
                 return;
             }
 
@@ -36,9 +43,26 @@ class Program
         catch { }
     }
 
-    static void AplicarNaTelaAtual(string img)
+    static void AguardarEAplicarNaTela(string img)
     {
-        if (!File.Exists(img)) return;
+        if (File.Exists(img)) AtualizarDesktop(img);
+
+        DateTime dataInicial = File.Exists(img) ? File.GetLastWriteTimeUtc(img) : DateTime.MinValue;
+
+        // Aguarda até 60s caso o SYSTEM baixe uma imagem nova logo após reiniciar
+        for (int i = 0; i < 30; i++)
+        {
+            Thread.Sleep(2000);
+            if (File.Exists(img) && File.GetLastWriteTimeUtc(img) > dataInicial)
+            {
+                AtualizarDesktop(img);
+                break;
+            }
+        }
+    }
+
+    static void AtualizarDesktop(string img)
+    {
         GravarReg(Registry.CurrentUser, @"Control Panel\Desktop", "WallpaperStyle", "10");
         GravarReg(Registry.CurrentUser, @"Control Panel\Desktop", "TileWallpaper", "0");
         SystemParametersInfo(0x0014, 0, img, 0x03);
@@ -111,7 +135,6 @@ class Program
                 GravarReg(Registry.Users, sid + @"\Control Panel\Desktop", "TileWallpaper", "0");
             }
         }
-        AplicarNaTelaAtual(wallPath);
     }
 
     static bool AguardarInternet()
