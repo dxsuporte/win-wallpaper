@@ -44,17 +44,23 @@ class Program
 
     static void AguardarEAplicarNaTela(string img)
     {
-        if (File.Exists(img)) AtualizarDesktop(img);
-        DateTime dataInicial = File.Exists(img) ? File.GetLastWriteTimeUtc(img) : DateTime.MinValue;
-
-        for (int i = 0; i < 30; i++)
+        DateTime ultima = DateTime.MinValue;
+        while (true)
         {
-            Thread.Sleep(2000);
-            if (File.Exists(img) && File.GetLastWriteTimeUtc(img) > dataInicial)
+            try
             {
-                AtualizarDesktop(img);
-                break;
+                if (File.Exists(img))
+                {
+                    DateTime atual = File.GetLastWriteTimeUtc(img);
+                    if (atual != ultima)
+                    {
+                        AtualizarDesktop(img);
+                        ultima = atual;
+                    }
+                }
             }
+            catch { }
+            Thread.Sleep(5000);
         }
     }
 
@@ -154,7 +160,7 @@ class Program
 
     static bool AguardarInternet(string urlPing)
     {
-        for (int i = 0; i < 15; i++)
+        for (int i = 0; i < 60; i++)
         {
             try
             {
@@ -181,13 +187,11 @@ class Program
                 wc.Headers.Add("User-Agent", "DXSuporte");
                 wc.DownloadFile(url + (url.Contains("?") ? "&" : "?") + "v=" + DateTime.UtcNow.Ticks, temp);
             }
-
             if (File.Exists(destino) && Hash(destino) == Hash(temp))
             {
                 File.Delete(temp);
                 return false;
             }
-
             if (File.Exists(destino)) File.Delete(destino);
             File.Move(temp, destino);
             return true;

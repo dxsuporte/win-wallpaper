@@ -6,6 +6,7 @@ using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
@@ -50,6 +51,7 @@ class Setup
                 urlInicial = r.ReadToEnd().Trim();
 
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
+
             string json;
             using (var wc = new WebClient())
             {
@@ -74,7 +76,7 @@ class Setup
             {
                 var info = (Dictionary<string, object>)dados[chaves[i]];
                 string nome = info.ContainsKey("oem_nome") && info["oem_nome"] != null ? info["oem_nome"].ToString() : "";
-                Console.WriteLine(string.Format(" [{0}] {1} ({2})", i + 1, chaves[i], nome));
+                Console.WriteLine(string.Format("  [{0}] {1} ({2})", i + 1, chaves[i], nome));
             }
 
             Console.Write("\nDigite o numero do cliente: ");
@@ -84,6 +86,7 @@ class Setup
 
             string cliente = chaves[escolha - 1];
             Console.WriteLine("\nInstalando para: " + cliente + " ...");
+
             Directory.CreateDirectory(PastaBase);
 
             string pastaBkp = Path.Combine(PastaBase, "backup_avatar");
@@ -95,6 +98,8 @@ class Setup
                     File.Copy(f, Path.Combine(pastaBkp, Path.GetFileName(f)), true);
             }
 
+            EncerrarPrograma();
+
             string exe = Path.Combine(PastaBase, "win-wallpaper.exe");
             using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("win-wallpaper.exe"))
             using (FileStream fs = new FileStream(exe, FileMode.Create))
@@ -105,6 +110,7 @@ class Setup
 
             GravarReg(@"SOFTWARE\WallpaperApp", "Cliente", cliente);
             GravarReg(@"SOFTWARE\WallpaperApp", "UrlConfig", urlFinal);
+
             GravarReg(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "WinWallpaperUser", "\"" + exe + "\" /refresh");
 
             string regUninst = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinWallpaper";
@@ -115,7 +121,7 @@ class Setup
             GravarReg(regUninst, "NoRepair", 1);
 
             Executar("schtasks", "/delete /tn \"WinWallpaperSyncLogon\" /f");
-            Executar("schtasks", "/create /tn \"WinWallpaperSync\" /tr \"\\\"" + exe + "\\\"\" /sc onlogon /ru SYSTEM /rl HIGHEST /f");
+            CriarTarefa(exe);
 
             Process.Start(exe).WaitForExit();
             Process.Start(exe, "/now").WaitForExit();
@@ -132,8 +138,10 @@ class Setup
     static void Desinstalar()
     {
         Console.WriteLine("=== DESINSTALADOR WIN-WALLPAPER ===\n");
+
         Executar("schtasks", "/delete /tn \"WinWallpaperSync\" /f");
         Executar("schtasks", "/delete /tn \"WinWallpaperSyncLogon\" /f");
+        EncerrarPrograma();
 
         try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true).DeleteValue("WinWallpaperUser", false); } catch { }
         try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer", true).DeleteValue("UseDefaultTile", false); } catch { }
@@ -171,6 +179,9 @@ class Setup
             catch { }
         }
 
+        Console.WriteLine("[OK] Desinstalacao concluida!");
+        Console.ReadKey();
+
         Process.Start(new ProcessStartInfo
         {
             FileName = "cmd.exe",
@@ -178,9 +189,58 @@ class Setup
             WindowStyle = ProcessWindowStyle.Hidden,
             CreateNoWindow = true
         });
+    }
 
-        Console.WriteLine("[OK] Desinstalacao concluida!");
-        Console.ReadKey();
+    static void EncerrarPrograma()
+    {
+        Executar("taskkill", "/f /im win-wallpaper.exe");
+        System.Threading.Thread.Sleep(1000);
+    }
+
+    static void CriarTarefa(string exe)
+    {
+        string xml = @"<?xml version=""1.0"" encoding=""UTF-16""?>
+<Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
+  <Triggers>
+    <BootTrigger />
+    <LogonTrigger />
+    <TimeTrigger>
+      <Repetition><Interval>PT15M</Interval></Repetition>
+      <StartBoundary>2020-01-01T00:00:00</StartBoundary>
+    </TimeTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id=""Author"">
+      <UserId>S-1-5-18</UserId>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <ExecutionTimeLimit>PT10M</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context=""Author"">
+    <Exec><Command>" + exe + @"</Command></Exec>
+  </Actions>
+</Task>";
+
+        string arq = Path.Combine(Path.GetTempPath(), "win-wallpaper-task.xml");
+        File.WriteAllText(arq, xml, Encoding.Unicode);
+
+        var p = Process.Start(new ProcessStartInfo
+        {
+            FileName = "schtasks",
+            Arguments = "/create /tn \"WinWallpaperSync\" /xml \"" + arq + "\" /f",
+            UseShellExecute = false,
+            CreateNoWindow = true
+        });
+        p.WaitForExit();
+        File.Delete(arq);
+
+        if (p.ExitCode != 0) throw new Exception("Falha ao criar a tarefa agendada.");
     }
 
     static void GravarReg(string sub, string nome, object valor)
