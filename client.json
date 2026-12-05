@@ -12,7 +12,7 @@
     "wallpaper": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-02/wallpaper.jpg",
     "lockscreen": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-02/lock.jpg",
     "avatar": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-02/avatar.png",
-    "oem_nome": "Clínica MedMais",
+    "oem_nome": "MedMais",
     "oem_suporte": "(63) 3215-8154",
     "oem_site": "https://www.instagram.com/medmaisespecialidades/"
   },
@@ -20,7 +20,15 @@
     "wallpaper": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-03/wallpaper.jpg",
     "lockscreen": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-03/lock.jpg",
     "avatar": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-03/avatar.png",
-    "oem_nome": "DX Suporte TI",
+    "oem_nome": "Interv Center",
+    "oem_suporte": "(63) 99999-0000",
+    "oem_site": "https://dxsuporte.com.br"
+  },
+  "client-04": {
+    "wallpaper": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-04/wallpaper.jpg",
+    "lockscreen": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-04/lock.jpg",
+    "avatar": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-04/avatar.png",
+    "oem_nome": "Pabllo Felix",
     "oem_suporte": "(63) 99999-0000",
     "oem_site": "https://dxsuporte.com.br"
   }
