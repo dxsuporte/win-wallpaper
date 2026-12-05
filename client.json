@@ -1,24 +1,24 @@
 {
   "client-01": {
-    "wallpaper": "https://github.com/dxsuporte/win-wallpaper/blob/main/img/client-01/wallpaper.png?raw=true",
-    "lockscreen": "https://github.com/dxsuporte/win-wallpaper/blob/main/img/client-01/lock.png?raw=true",
-    "avatar": "https://github.com/dxsuporte/win-wallpaper/blob/main/img/client-01/avatar.png?raw=true",
+    "wallpaper": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-01/wallpaper.png",
+    "lockscreen": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-01/lock.png",
+    "avatar": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-01/avatar.png",
     "oem_nome": "DX Suporte TI",
     "oem_suporte": "(63) 99999-0000",
     "oem_site": "https://dxsuporte.com.br"
   },
   "client-02": {
-    "wallpaper": "https://github.com/dxsuporte/win-wallpaper/blob/main/img/client-02/wallpaper.png?raw=true",
-    "lockscreen": "https://github.com/dxsuporte/win-wallpaper/blob/main/img/client-02/lock.png?raw=true",
-    "avatar": "https://github.com/dxsuporte/win-wallpaper/blob/main/img/client-02/avatar.png?raw=true",
+    "wallpaper": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-02/wallpaper.png",
+    "lockscreen": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-02/lock.png",
+    "avatar": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-02/avatar.png",
     "oem_nome": "DX Suporte TI",
     "oem_suporte": "(63) 99999-0000",
     "oem_site": "https://dxsuporte.com.br"
   },
   "client-03": {
-    "wallpaper": "https://github.com/dxsuporte/win-wallpaper/blob/main/img/client-03/wallpaper.png?raw=true",
-    "lockscreen": "https://github.com/dxsuporte/win-wallpaper/blob/main/img/client-03/lock.png?raw=true",
-    "avatar": "https://github.com/dxsuporte/win-wallpaper/blob/main/img/client-03/avatar.png?raw=true",
+    "wallpaper": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-03/wallpaper.png",
+    "lockscreen": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-03/lock.png",
+    "avatar": "https://raw.githubusercontent.com/dxsuporte/win-wallpaper/refs/heads/main/img/client-03/avatar.png",
     "oem_nome": "DX Suporte TI",
     "oem_suporte": "(63) 99999-0000",
     "oem_site": "https://dxsuporte.com.br"
