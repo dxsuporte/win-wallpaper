@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
@@ -63,12 +66,13 @@ class Program
         Directory.CreateDirectory(PastaBase);
         ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
 
-        string jsonContent;
-        using (WebClient client = new WebClient())
-        {
-            client.Headers.Add("User-Agent", "DXSuporte-WallpaperApp");
-            jsonContent = client.DownloadString(UrlConfig);
-        }
+        if (!AguardarInternet()) return;
+
+        string caminhoJson = Path.Combine(PastaBase, "client.json");
+        BaixarArquivo(UrlConfig, caminhoJson);
+
+        if (!File.Exists(caminhoJson)) return;
+        string jsonContent = File.ReadAllText(caminhoJson);
 
         var serializer = new JavaScriptSerializer();
         var dados = serializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(jsonContent);
@@ -80,7 +84,10 @@ class Program
 
         if (cfg.ContainsKey("wallpaper") && !string.IsNullOrEmpty(cfg["wallpaper"]))
         {
-            BaixarArquivo(cfg["wallpaper"], Path.Combine(PastaBase, "wallpaper.jpg"));
+            if (BaixarArquivo(cfg["wallpaper"], Path.Combine(PastaBase, "wallpaper.jpg")))
+            {
+                DispararAplicacaoUsuarioAgora();
+            }
         }
 
         if (!isHome && cfg.ContainsKey("lockscreen") && !string.IsNullOrEmpty(cfg["lockscreen"]))
@@ -126,14 +133,35 @@ class Program
             {
                 if (cfg.ContainsKey("oem_nome") && !string.IsNullOrEmpty(cfg["oem_nome"]))
                     oem.SetValue("Manufacturer", cfg["oem_nome"], RegistryValueKind.String);
-
                 if (cfg.ContainsKey("oem_suporte") && !string.IsNullOrEmpty(cfg["oem_suporte"]))
                     oem.SetValue("SupportPhone", cfg["oem_suporte"], RegistryValueKind.String);
-
                 if (cfg.ContainsKey("oem_site") && !string.IsNullOrEmpty(cfg["oem_site"]))
                     oem.SetValue("SupportURL", cfg["oem_site"], RegistryValueKind.String);
             }
         }
+    }
+
+    static bool AguardarInternet()
+    {
+        for (int i = 0; i < 15; i++)
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://github.com");
+                req.Method = "HEAD";
+                req.Timeout = 3000;
+                req.UserAgent = "DXSuporte-WallpaperApp";
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                Thread.Sleep(3000);
+            }
+        }
+        return false;
     }
 
     static bool VerificarWindowsHome()
@@ -157,16 +185,72 @@ class Program
     {
         try
         {
+            string arquivoEtag = destino + ".etag";
+            string etagLocal = File.Exists(arquivoEtag) ? File.ReadAllText(arquivoEtag).Trim() : "";
+
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+            request.UserAgent = "DXSuporte-WallpaperApp";
+            request.Method = "HEAD";
+
+            string etagRemoto = "";
+            using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+            {
+                etagRemoto = response.Headers["ETag"] ?? "";
+            }
+
+            if (File.Exists(destino) && !string.IsNullOrEmpty(etagRemoto) && etagLocal == etagRemoto)
+            {
+                return false;
+            }
+
             string temp = destino + ".tmp";
             using (WebClient client = new WebClient())
             {
                 client.Headers.Add("User-Agent", "DXSuporte-WallpaperApp");
                 client.DownloadFile(url, temp);
             }
+
             if (File.Exists(destino)) File.Delete(destino);
             File.Move(temp, destino);
+
+            if (!string.IsNullOrEmpty(etagRemoto))
+            {
+                File.WriteAllText(arquivoEtag, etagRemoto);
+            }
+
             return true;
         }
         catch { return false; }
+    }
+
+    static void DispararAplicacaoUsuarioAgora()
+    {
+        try
+        {
+            if (Process.GetProcessesByName("explorer").Length == 0) return;
+
+            string exePath = Assembly.GetExecutingAssembly().Location;
+            string taskName = "WinWallpaperApplyNow";
+
+            ExecutarOculto("schtasks", "/create /tn \"" + taskName + "\" /tr \"\\\"" + exePath + "\\\" /user\" /sc once /st 00:00 /ru \"BUILTIN\\Users\" /f");
+            ExecutarOculto("schtasks", "/run /tn \"" + taskName + "\"");
+
+            Thread.Sleep(2000);
+            ExecutarOculto("schtasks", "/delete /tn \"" + taskName + "\" /f");
+        }
+        catch { }
+    }
+
+    static void ExecutarOculto(string arquivo, string argumentos)
+    {
+        ProcessStartInfo psi = new ProcessStartInfo
+        {
+            FileName = arquivo,
+            Arguments = argumentos,
+            WindowStyle = ProcessWindowStyle.Hidden,
+            CreateNoWindow = true
+        };
+        Process p = Process.Start(psi);
+        if (p != null) p.WaitForExit();
     }
 }
