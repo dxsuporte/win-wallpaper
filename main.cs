@@ -104,12 +104,10 @@ class Program
         bool isHome = !string.IsNullOrEmpty(edicao) && edicao.IndexOf("Core", StringComparison.OrdinalIgnoreCase) >= 0;
 
         string lockPath = Path.Combine(PastaBase, "lockscreen.jpg");
-        if (!isHome && Baixar(ObterTexto(cfg, "lockscreen"), lockPath) == 1)
+        if (!isHome)
         {
-            string csp = @"SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP";
-            GravarReg(Registry.LocalMachine, csp, "LockScreenImagePath", lockPath);
-            GravarReg(Registry.LocalMachine, csp, "LockScreenImageUrl", lockPath);
-            GravarReg(Registry.LocalMachine, csp, "LockScreenImageStatus", 1);
+            int resultado = Baixar(ObterTexto(cfg, "lockscreen"), lockPath);
+            AplicarTelaBloqueio(lockPath, resultado == 1);
         }
 
         string avatarPath = Path.Combine(PastaBase, "avatar.png");
@@ -130,6 +128,34 @@ class Program
         if (!string.IsNullOrEmpty(nome)) GravarReg(Registry.LocalMachine, oem, "Manufacturer", nome);
         if (!string.IsNullOrEmpty(sup)) GravarReg(Registry.LocalMachine, oem, "SupportPhone", sup);
         if (!string.IsNullOrEmpty(site)) GravarReg(Registry.LocalMachine, oem, "SupportURL", site);
+    }
+
+    // Usa um nome novo a cada troca, para o Windows nao reaproveitar a imagem em cache
+    static void AplicarTelaBloqueio(string origem, bool mudou)
+    {
+        if (!File.Exists(origem)) return;
+
+        string csp = @"SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP";
+        string atual = Registry.GetValue(@"HKEY_LOCAL_MACHINE\" + csp, "LockScreenImagePath", "") as string;
+
+        // Sem alteracao e ja aplicada com nome novo: nao faz nada
+        bool aplicada = !string.IsNullOrEmpty(atual) && File.Exists(atual)
+            && Path.GetFileName(atual).StartsWith("lockscreen-", StringComparison.OrdinalIgnoreCase);
+        if (!mudou && aplicada) return;
+
+        string novo = Path.Combine(PastaBase, "lockscreen-" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".jpg");
+        File.Copy(origem, novo, true);
+
+        GravarReg(Registry.LocalMachine, csp, "LockScreenImagePath", novo);
+        GravarReg(Registry.LocalMachine, csp, "LockScreenImageUrl", novo);
+        GravarReg(Registry.LocalMachine, csp, "LockScreenImageStatus", 1);
+
+        // Apaga as copias antigas
+        foreach (string f in Directory.GetFiles(PastaBase, "lockscreen-*.jpg"))
+        {
+            if (!string.Equals(f, novo, StringComparison.OrdinalIgnoreCase))
+                try { File.Delete(f); } catch { }
+        }
     }
 
     static string ObterTexto(Dictionary<string, object> dict, string chave)
