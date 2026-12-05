@@ -21,45 +21,23 @@ if %errorLevel% neq 0 (
 copy /Y "%DIR_PROJ%install.bat" "%DIR_BUILD%\install.bat" >nul
 copy /Y "%DIR_PROJ%uninstall.bat" "%DIR_BUILD%\uninstall.bat" >nul
 
-:: 4. Gera o arquivo de configuracao (.sed) do IExpress para criar o EXE unico
+:: 4. Gera o arquivo .sed limpo via PowerShell (sem barra final no SourceFiles0)
 set "SED_FILE=%DIR_BUILD%\pacote.sed"
-(
-echo [Version]
-echo Class=IEXPRESS
-echo SEDVersion=3
-echo [Options]
-echo PackagePurpose=InstallApp
-echo ShowInstallProgramWindow=0
-echo HideExtractAnimation=1
-echo UseLongFileName=1
-echo InsideCompressed=0
-echo CAB_FixedSize=0
-echo CAB_ResvCodeSigning=0
-echo RebootMode=N
-echo InstallPrompt=
-echo DisplayLicense=
-echo FinishMessage=
-echo TargetName=%DIR_BUILD%\setup-win-wallpaper.exe
-echo FriendlyName=Instalador win-wallpaper - DX Suporte TI
-echo AppLaunched=cmd.exe /c install.bat
-echo PostInstallCmd=^<None^>
-echo AdminQuietInstCmd=
-echo UserQuietInstCmd=
-echo SourceFiles=SourceFiles
-echo [Strings]
-echo FILE0="win-wallpaper.exe"
-echo FILE1="install.bat"
-echo FILE2="uninstall.bat"
-echo [SourceFiles]
-echo SourceFiles0=%DIR_BUILD%\
-echo [SourceFiles0]
-echo %%FILE0%%=
-echo %%FILE1%%=
-echo %%FILE2%%=
-) > "%SED_FILE%"
+powershell -NoProfile -Command ^
+  "$sed = @(" ^
+  "'[Version]', 'Class=IEXPRESS', 'SEDVersion=3'," ^
+  "'[Options]', 'PackagePurpose=InstallApp', 'ShowInstallProgramWindow=0', 'HideExtractAnimation=1', 'UseLongFileName=1', 'InsideCompressed=0', 'CAB_FixedSize=0', 'CAB_ResvCodeSigning=0', 'RebootMode=N', 'InstallPrompt=', 'DisplayLicense=', 'FinishMessage='," ^
+  "'TargetName=%DIR_BUILD%\setup-win-wallpaper.exe'," ^
+  "'FriendlyName=Instalador win-wallpaper - DX Suporte TI'," ^
+  "'AppLaunched=cmd.exe /c install.bat'," ^
+  "'PostInstallCmd=<None>', 'AdminQuietInstCmd=', 'UserQuietInstCmd=', 'SourceFiles=SourceFiles'," ^
+  "'[Strings]', 'FILE0=\"win-wallpaper.exe\"', 'FILE1=\"install.bat\"', 'FILE2=\"uninstall.bat\"'," ^
+  "'[SourceFiles]', 'SourceFiles0=%DIR_BUILD%'," ^
+  "'[SourceFiles0]', '%%FILE0%%=', '%%FILE1%%=', '%%FILE2%%='" ^
+  "); Set-Content -Path '%SED_FILE%' -Value $sed -Encoding ASCII"
 
-:: 5. Executa o IExpress nativo do Windows para empacotar tudo
-iexpress.exe /N /Q "%SED_FILE%"
+:: 5. Executa o IExpress nativo do Windows
+C:\Windows\System32\iexpress.exe /N /Q "%SED_FILE%"
 
 :: 6. Remove o arquivo temporario .sed
 del "%SED_FILE%" >nul 2>&1
