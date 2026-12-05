@@ -17,7 +17,7 @@ class Program
     private const int SPIF_SENDCHANGE = 0x02;
 
     static string PastaBase = @"C:\ProgramData\WallpaperApp";
-    static string UrlConfig = "https://githubusercontent.com";
+    static string UrlConfig = "https://github.com";
 
     static void Main(string[] args)
     {
