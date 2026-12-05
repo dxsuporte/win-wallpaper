@@ -19,254 +19,165 @@ class Setup
 
     static void Main(string[] args)
     {
-        if (!IsAdministrator())
+        if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
         {
-            ReiniciarComoAdmin(args);
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = Assembly.GetExecutingAssembly().Location,
+                    Arguments = string.Join(" ", args),
+                    Verb = "runas",
+                    UseShellExecute = true
+                });
+            }
+            catch { }
             return;
         }
 
         Console.Title = "win-wallpaper - DX Suporte TI";
-
-        if (args.Length > 0 && args[0].ToLower() == "/uninstall")
-        {
-            Desinstalar();
-        }
-        else
-        {
-            Instalar();
-        }
-    }
-
-    static bool IsAdministrator()
-    {
-        var identity = WindowsIdentity.GetCurrent();
-        var principal = new WindowsPrincipal(identity);
-        return principal.IsInRole(WindowsBuiltInRole.Administrator);
-    }
-
-    static void ReiniciarComoAdmin(string[] args)
-    {
-        try
-        {
-            ProcessStartInfo psi = new ProcessStartInfo
-            {
-                FileName = Assembly.GetExecutingAssembly().Location,
-                Arguments = string.Join(" ", args),
-                Verb = "runas",
-                UseShellExecute = true
-            };
-            Process.Start(psi);
-        }
-        catch
-        {
-            Console.WriteLine("[ERRO] Permissao de Administrador negada.");
-            Console.ReadKey();
-        }
+        if (args.Length > 0 && args[0].ToLower() == "/uninstall") Desinstalar();
+        else Instalar();
     }
 
     static void Instalar()
     {
-        Console.WriteLine("==================================================");
-        Console.WriteLine("        INSTALADOR WIN-WALLPAPER - DX SUPORTE     ");
-        Console.WriteLine("==================================================\n");
-        Console.WriteLine("Buscando lista de clientes no GitHub...\n");
-
+        Console.WriteLine("=== INSTALADOR WIN-WALLPAPER - DX SUPORTE ===\n");
         try
         {
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
-            string jsonContent;
-            using (WebClient client = new WebClient())
+            string json;
+            using (var wc = new WebClient())
             {
-                client.Headers.Add("User-Agent", "DXSuporte-Installer");
-                jsonContent = client.DownloadString(UrlJson + "?t=" + DateTime.UtcNow.Ticks);
+                wc.Headers.Add("User-Agent", "DXSuporte-Installer");
+                json = wc.DownloadString(UrlJson + "?t=" + DateTime.UtcNow.Ticks);
             }
 
-            var serializer = new JavaScriptSerializer();
-            var dados = serializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(jsonContent);
-
-            if (dados == null || dados.Count == 0)
-            {
-                Console.WriteLine("[ERRO] Nenhum cliente encontrado no JSON.");
-                Console.ReadKey();
-                return;
-            }
+            var dados = new JavaScriptSerializer().Deserialize<Dictionary<string, Dictionary<string, string>>>(json);
+            if (dados == null || dados.Count == 0) throw new Exception("Nenhum cliente encontrado.");
 
             var chaves = new List<string>(dados.Keys);
-            Console.WriteLine("Clientes disponiveis:");
             for (int i = 0; i < chaves.Count; i++)
             {
-                string id = chaves[i];
-                string nome = dados[id].ContainsKey("oem_nome") ? dados[id]["oem_nome"] : "";
-                Console.WriteLine(string.Format(" [{0}] {1} ({2})", i + 1, id, nome));
+                string nome = dados[chaves[i]].ContainsKey("oem_nome") ? dados[chaves[i]]["oem_nome"] : "";
+                Console.WriteLine(string.Format(" [{0}] {1} ({2})", i + 1, chaves[i], nome));
             }
 
             Console.Write("\nDigite o numero do cliente: ");
-            string input = Console.ReadLine();
             int escolha;
-            if (!int.TryParse(input, out escolha) || escolha < 1 || escolha > chaves.Count)
-            {
-                Console.WriteLine("\n[ERRO] Opcao invalida.");
-                Console.ReadKey();
-                return;
-            }
+            if (!int.TryParse(Console.ReadLine(), out escolha) || escolha < 1 || escolha > chaves.Count)
+                throw new Exception("Opcao invalida.");
 
-            string clienteSelecionado = chaves[escolha - 1];
-            Console.WriteLine("\nInstalando para: " + clienteSelecionado + " ...");
+            string cliente = chaves[escolha - 1];
+            Console.WriteLine("\nInstalando para: " + cliente + " ...");
 
             Directory.CreateDirectory(PastaBase);
-            ExecutarComando("icacls", "\"" + PastaBase + "\" /grant *S-1-5-32-545:(OI)(CI)M /T /Q");
 
-            string pastaBackup = Path.Combine(PastaBase, "backup_avatar");
+            string pastaBkp = Path.Combine(PastaBase, "backup_avatar");
             string pastaAvatares = @"C:\ProgramData\Microsoft\User Account Pictures";
-            if (!Directory.Exists(pastaBackup) && Directory.Exists(pastaAvatares))
+            if (!Directory.Exists(pastaBkp) && Directory.Exists(pastaAvatares))
             {
-                Directory.CreateDirectory(pastaBackup);
-                foreach (string file in Directory.GetFiles(pastaAvatares, "user*.png"))
-                {
-                    File.Copy(file, Path.Combine(pastaBackup, Path.GetFileName(file)), true);
-                }
+                Directory.CreateDirectory(pastaBkp);
+                foreach (string f in Directory.GetFiles(pastaAvatares, "user*.png"))
+                    File.Copy(f, Path.Combine(pastaBkp, Path.GetFileName(f)), true);
             }
 
-            string exeDestino = Path.Combine(PastaBase, "win-wallpaper.exe");
-            ExtrairRecurso("win-wallpaper.exe", exeDestino);
+            string exe = Path.Combine(PastaBase, "win-wallpaper.exe");
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("win-wallpaper.exe"))
+            using (FileStream fs = new FileStream(exe, FileMode.Create))
+                s.CopyTo(fs);
 
-            string uninstallerDestino = Path.Combine(PastaBase, "uninstall.exe");
-            File.Copy(Assembly.GetExecutingAssembly().Location, uninstallerDestino, true);
+            string uninst = Path.Combine(PastaBase, "uninstall.exe");
+            File.Copy(Assembly.GetExecutingAssembly().Location, uninst, true);
 
-            using (RegistryKey key = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\WallpaperApp"))
-            {
-                key.SetValue("Cliente", clienteSelecionado, RegistryValueKind.String);
-            }
+            GravarReg(@"SOFTWARE\WallpaperApp", "Cliente", cliente);
+            GravarReg(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "WinWallpaperUser", "\"" + exe + "\" /refresh");
 
-            using (RegistryKey runKey = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"))
-            {
-                runKey.SetValue("WinWallpaperUser", "\"" + exeDestino + "\" /user", RegistryValueKind.String);
-            }
+            string regUninst = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinWallpaper";
+            GravarReg(regUninst, "DisplayName", "Win-Wallpaper (" + cliente + ")");
+            GravarReg(regUninst, "Publisher", "DX Suporte TI");
+            GravarReg(regUninst, "UninstallString", "\"" + uninst + "\" /uninstall");
+            GravarReg(regUninst, "NoModify", 1);
+            GravarReg(regUninst, "NoRepair", 1);
 
-            using (RegistryKey uninstKey = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinWallpaper"))
-            {
-                uninstKey.SetValue("DisplayName", "Win-Wallpaper (" + clienteSelecionado + ")", RegistryValueKind.String);
-                uninstKey.SetValue("Publisher", "DX Suporte TI", RegistryValueKind.String);
-                uninstKey.SetValue("UninstallString", "\"" + uninstallerDestino + "\" /uninstall", RegistryValueKind.String);
-                uninstKey.SetValue("NoModify", 1, RegistryValueKind.DWord);
-                uninstKey.SetValue("NoRepair", 1, RegistryValueKind.DWord);
-            }
+            Executar("schtasks", "/delete /tn \"WinWallpaperSyncLogon\" /f");
+            Executar("schtasks", "/create /tn \"WinWallpaperSync\" /tr \"\\\"" + exe + "\\\"\" /sc onlogon /ru SYSTEM /rl HIGHEST /f");
 
-            ExecutarComando("schtasks", "/delete /tn \"WinWallpaperSyncLogon\" /f");
-            ExecutarComando("schtasks", "/create /tn \"WinWallpaperSync\" /tr \"\\\"" + exeDestino + "\\\"\" /sc onlogon /delay 0000:10 /ru SYSTEM /rl HIGHEST /f");
+            Process.Start(exe).WaitForExit();
+            Process.Start(exe, "/refresh").WaitForExit();
 
-            Console.WriteLine("Sincronizando imagens e aplicando configuracoes...");
-            Process.Start(exeDestino).WaitForExit();
-            Process.Start(exeDestino, "/user").WaitForExit();
-
-            Console.WriteLine("\n[OK] Instalacao concluida com sucesso!");
+            Console.WriteLine("\n[OK] Instalacao concluida!");
         }
         catch (Exception ex)
         {
-            Console.WriteLine("\n[ERRO] Falha durante a instalacao: " + ex.Message);
+            Console.WriteLine("\n[ERRO] " + ex.Message);
         }
-
-        Console.WriteLine("Pressione qualquer tecla para sair...");
         Console.ReadKey();
     }
 
     static void Desinstalar()
     {
-        Console.WriteLine("==================================================");
-        Console.WriteLine("       DESINSTALADOR WIN-WALLPAPER - DX SUPORTE   ");
-        Console.WriteLine("==================================================\n");
+        Console.WriteLine("=== DESINSTALADOR WIN-WALLPAPER ===\n");
+        Executar("schtasks", "/delete /tn \"WinWallpaperSync\" /f");
+        Executar("schtasks", "/delete /tn \"WinWallpaperSyncLogon\" /f");
 
-        Console.WriteLine("Removendo tarefas agendadas e registros...");
-        ExecutarComando("schtasks", "/delete /tn \"WinWallpaperSync\" /f");
-        ExecutarComando("schtasks", "/delete /tn \"WinWallpaperSyncLogon\" /f");
+        try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true).DeleteValue("WinWallpaperUser", false); } catch { }
+        try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer", true).DeleteValue("UseDefaultTile", false); } catch { }
 
-        RemoverValorRegistro(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "WinWallpaperUser");
-        RemoverValorRegistro(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer", "UseDefaultTile");
-        RemoverChaveRegistro(Registry.LocalMachine, @"SOFTWARE\WallpaperApp");
-        RemoverChaveRegistro(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP");
-        RemoverChaveRegistro(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation");
-        RemoverChaveRegistro(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinWallpaper");
-
-        Console.WriteLine("Restaurando avatar padrao do Windows...");
-        string pastaBackup = Path.Combine(PastaBase, "backup_avatar");
-        string pastaAvatares = @"C:\ProgramData\Microsoft\User Account Pictures";
-        if (Directory.Exists(pastaBackup) && Directory.Exists(pastaAvatares))
+        foreach (string chave in new[] {
+            @"SOFTWARE\WallpaperApp",
+            @"SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP",
+            @"SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation",
+            @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinWallpaper"
+        })
         {
-            foreach (string file in Directory.GetFiles(pastaBackup, "user*.png"))
-            {
-                try { File.Copy(file, Path.Combine(pastaAvatares, Path.GetFileName(file)), true); } catch { }
-            }
+            try { Registry.LocalMachine.DeleteSubKeyTree(chave, false); } catch { }
         }
 
-        Console.WriteLine("Restaurando papel de parede padrao...");
+        string pastaBkp = Path.Combine(PastaBase, "backup_avatar");
+        string pastaAvatares = @"C:\ProgramData\Microsoft\User Account Pictures";
+        if (Directory.Exists(pastaBkp) && Directory.Exists(pastaAvatares))
+        {
+            foreach (string f in Directory.GetFiles(pastaBkp, "user*.png"))
+                try { File.Copy(f, Path.Combine(pastaAvatares, Path.GetFileName(f)), true); } catch { }
+        }
+
         string wallPadrao = @"C:\Windows\Web\Wallpaper\Windows\img0.jpg";
         if (File.Exists(wallPadrao))
         {
-            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop", true))
+            try
             {
-                if (key != null)
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop", true))
                 {
-                    key.SetValue("WallpaperStyle", "10");
-                    key.SetValue("TileWallpaper", "0");
+                    k.SetValue("WallpaperStyle", "10");
+                    k.SetValue("TileWallpaper", "0");
                 }
+                SystemParametersInfo(0x0014, 0, wallPadrao, 0x03);
             }
-            SystemParametersInfo(0x0014, 0, wallPadrao, 0x01 | 0x02);
+            catch { }
         }
 
-        Console.WriteLine("Agendando limpeza da pasta de instalacao...");
-        ProcessStartInfo psi = new ProcessStartInfo
+        Process.Start(new ProcessStartInfo
         {
             FileName = "cmd.exe",
             Arguments = "/c timeout /t 2 /nobreak >nul & rmdir /S /Q \"" + PastaBase + "\"",
             WindowStyle = ProcessWindowStyle.Hidden,
             CreateNoWindow = true
-        };
-        Process.Start(psi);
+        });
 
-        Console.WriteLine("\n[OK] Desinstalacao concluida com sucesso!");
-        Console.WriteLine("Pressione qualquer tecla para sair...");
+        Console.WriteLine("[OK] Desinstalacao concluida!");
         Console.ReadKey();
     }
 
-    static void ExtrairRecurso(string nomeRecurso, string caminhoDestino)
+    static void GravarReg(string sub, string nome, object valor)
     {
-        using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(nomeRecurso))
-        {
-            if (stream == null) return;
-            using (FileStream fs = new FileStream(caminhoDestino, FileMode.Create))
-            {
-                stream.CopyTo(fs);
-            }
-        }
+        using (var k = Registry.LocalMachine.CreateSubKey(sub))
+            k.SetValue(nome, valor, valor is int ? RegistryValueKind.DWord : RegistryValueKind.String);
     }
 
-    static void ExecutarComando(string arquivo, string argumentos)
+    static void Executar(string arq, string args)
     {
-        ProcessStartInfo psi = new ProcessStartInfo
-        {
-            FileName = arquivo,
-            Arguments = argumentos,
-            WindowStyle = ProcessWindowStyle.Hidden,
-            CreateNoWindow = true
-        };
-        Process p = Process.Start(psi);
+        var p = Process.Start(new ProcessStartInfo { FileName = arq, Arguments = args, WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true });
         if (p != null) p.WaitForExit();
-    }
-
-    static void RemoverValorRegistro(RegistryKey root, string subKey, string valueName)
-    {
-        try
-        {
-            using (RegistryKey key = root.OpenSubKey(subKey, true))
-            {
-                if (key != null) key.DeleteValue(valueName, false);
-            }
-        }
-        catch { }
-    }
-
-    static void RemoverChaveRegistro(RegistryKey root, string subKey)
-    {
-        try { root.DeleteSubKeyTree(subKey, false); } catch { }
     }
 }
