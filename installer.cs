@@ -151,8 +151,8 @@ class Setup
                 uninstKey.SetValue("NoRepair", 1, RegistryValueKind.DWord);
             }
 
-            ExecutarComando("schtasks", "/create /tn \"WinWallpaperSync\" /tr \"\\\"" + exeDestino + "\\\"\" /sc onstart /ru SYSTEM /rl HIGHEST /f");
-            ExecutarComando("schtasks", "/create /tn \"WinWallpaperSyncLogon\" /tr \"\\\"" + exeDestino + "\\\"\" /sc onlogon /ru SYSTEM /rl HIGHEST /f");
+            ExecutarComando("schtasks", "/delete /tn \"WinWallpaperSyncLogon\" /f");
+            ExecutarComando("schtasks", "/create /tn \"WinWallpaperSync\" /tr \"\\\"" + exeDestino + "\\\"\" /sc onlogon /delay 0000:10 /ru SYSTEM /rl HIGHEST /f");
 
             Console.WriteLine("Sincronizando imagens e aplicando configuracoes...");
             Process.Start(exeDestino).WaitForExit();
@@ -269,3 +269,4 @@ class Setup
         try { root.DeleteSubKeyTree(subKey, false); } catch { }
     }
 }
+

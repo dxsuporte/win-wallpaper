@@ -32,7 +32,13 @@ class Program
             }
             else
             {
-                SincronizarSistema();
+                // Impede que duas sincronizações rodem ao mesmo tempo
+                bool criadaNova;
+                using (Mutex mutex = new Mutex(true, @"Global\WinWallpaperSyncMutex", out criadaNova))
+                {
+                    if (!criadaNova) return;
+                    SincronizarSistema();
+                }
             }
         }
         catch (Exception ex)
@@ -121,9 +127,11 @@ class Program
 
         if (cfg.ContainsKey("wallpaper") && !string.IsNullOrEmpty(cfg["wallpaper"]))
         {
-            if (BaixarArquivo(cfg["wallpaper"], Path.Combine(PastaBase, "wallpaper.jpg")))
+            string caminhoWall = Path.Combine(PastaBase, "wallpaper.jpg");
+            if (BaixarArquivo(cfg["wallpaper"], caminhoWall))
             {
-                GravarLog("Novo wallpaper baixado. Aplicando na sessao...");
+                GravarLog("Novo wallpaper baixado. Atualizando registro dos usuarios...");
+                AtualizarRegistroUsuariosLogados(caminhoWall);
                 DispararAplicacaoUsuarioAgora();
             }
             else
@@ -226,37 +234,47 @@ class Program
     static bool BaixarArquivo(string url, string destino)
     {
         string temp = destino + ".tmp";
-        try
+        for (int tentativa = 1; tentativa <= 3; tentativa++)
         {
-            string separador = url.Contains("?") ? "&" : "?";
-            string urlSemCache = url + separador + "v=" + DateTime.UtcNow.Ticks;
-
-            using (WebClient client = new WebClient())
+            try
             {
-                client.Headers.Add("User-Agent", "DXSuporte-WallpaperApp");
-                client.Headers.Add("Cache-Control", "no-cache, no-store");
-                client.DownloadFile(urlSemCache, temp);
-            }
+                string separador = url.Contains("?") ? "&" : "?";
+                string urlSemCache = url + separador + "v=" + DateTime.UtcNow.Ticks;
 
-            if (File.Exists(destino))
-            {
-                if (CalcularHash(destino) == CalcularHash(temp))
+                using (WebClient client = new WebClient())
                 {
-                    File.Delete(temp);
-                    return false;
+                    client.Headers.Add("User-Agent", "DXSuporte-WallpaperApp");
+                    client.Headers.Add("Cache-Control", "no-cache, no-store");
+                    client.DownloadFile(urlSemCache, temp);
                 }
-                File.Delete(destino);
-            }
 
-            File.Move(temp, destino);
-            return true;
+                if (File.Exists(destino))
+                {
+                    if (CalcularHash(destino) == CalcularHash(temp))
+                    {
+                        File.Delete(temp);
+                        return false;
+                    }
+                    File.Delete(destino);
+                }
+
+                File.Move(temp, destino);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (File.Exists(temp)) try { File.Delete(temp); } catch { }
+                if (tentativa == 3)
+                {
+                    GravarLog("Erro ao baixar (" + Path.GetFileName(destino) + "): " + ex.Message);
+                }
+                else
+                {
+                    Thread.Sleep(2000);
+                }
+            }
         }
-        catch (Exception ex)
-        {
-            GravarLog("Erro ao baixar (" + Path.GetFileName(destino) + "): " + ex.Message);
-            if (File.Exists(temp)) try { File.Delete(temp); } catch { }
-            return false;
-        }
+        return false;
     }
 
     static string CalcularHash(string caminhoArquivo)
@@ -267,6 +285,29 @@ class Program
             byte[] hash = sha256.ComputeHash(stream);
             return BitConverter.ToString(hash).Replace("-", "");
         }
+    }
+
+    static void AtualizarRegistroUsuariosLogados(string caminhoWallpaper)
+    {
+        try
+        {
+            foreach (string sid in Registry.Users.GetSubKeyNames())
+            {
+                if (sid.StartsWith("S-1-5-21-") && !sid.EndsWith("_Classes"))
+                {
+                    using (RegistryKey desktop = Registry.Users.OpenSubKey(sid + @"\Control Panel\Desktop", true))
+                    {
+                        if (desktop != null)
+                        {
+                            desktop.SetValue("Wallpaper", caminhoWallpaper, RegistryValueKind.String);
+                            desktop.SetValue("WallpaperStyle", "10", RegistryValueKind.String);
+                            desktop.SetValue("TileWallpaper", "0", RegistryValueKind.String);
+                        }
+                    }
+                }
+            }
+        }
+        catch { }
     }
 
     static void DispararAplicacaoUsuarioAgora()
