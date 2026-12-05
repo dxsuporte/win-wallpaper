@@ -147,7 +147,7 @@ class Program
         {
             try
             {
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://github.com");
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://github.com/dxsuporte/win-wallpaper/blob/main/client.json?raw=true");
                 req.Method = "HEAD";
                 req.Timeout = 3000;
                 req.UserAgent = "DXSuporte-WallpaperApp";
